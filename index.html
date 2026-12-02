@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- ✏️ Si cambias el color de tema, cámbialo también en manifest.json -->
+<meta name="theme-color" content="#0d9488">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Memorama Turbo</title>
+<!-- N) Modo oscuro/claro: aplica el tema guardado antes de pintar para que no parpadee -->
+<script>try{var t=JSON.parse(localStorage.getItem("memo_theme"));if(t===null)t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.classList.toggle("dark",t==="dark")}catch(e){}</script>
+<style>
+:root{
+  --theme:#0d9488;
+  /* P) Botones más oscuros que el color de marca para buen contraste con texto blanco */
+  --btn:color-mix(in srgb,var(--theme) 78%,#000);
+  --on-btn:#fff;
+  --bg:#f0fdfa;
+  --card:#ffffff;
+  --text:#1f1b2e;
+  --muted:#4b5563;
+  --line:#5eaaa0;
+  --shadow:#0001;
+  --ok:#15803d;
+  --bad:#dc2626;
+  color-scheme:light;
+}
+/* N) Modo oscuro: solo redefine las variables */
+:root.dark{
+  --btn:color-mix(in srgb,var(--theme) 55%,#fff);
+  --on-btn:#04201d;
+  --bg:#0b1514;
+  --card:#16231f;
+  --text:#e8f3f1;
+  --muted:#a8bdb9;
+  --line:#4d7a73;
+  --shadow:#0008;
+  --ok:#4ade80;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding-top:64px;font-size:1.05rem;transition:background .3s,color .3s}
+.screen{display:none;padding:16px;max-width:720px;margin:0 auto}
+.screen.active{display:block;animation:screenIn .35s ease both}
+h1,h2{margin:.3em 0}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--btn);color:var(--on-btn);border:0;border-radius:14px;padding:14px 22px;min-height:52px;font-size:1.1rem;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.sec{background:var(--card);color:var(--btn);border:2px solid var(--btn)}
+.btn.sm{padding:10px 16px;min-height:48px;font-size:1rem}
+.panel{background:var(--card);border-radius:16px;padding:14px;margin:12px 0;box-shadow:0 2px 8px var(--shadow)}
+.panel h3{margin:0 0 8px}
+label{display:block;margin:8px 0 4px;font-weight:600}
+input[type=text],input[type=url],textarea,select{width:100%;padding:12px;min-height:48px;border:2px solid var(--line);border-radius:10px;font:inherit;background:var(--card);color:var(--text)}
+input[type=checkbox]{width:24px;height:24px;vertical-align:middle;margin-right:8px;accent-color:var(--btn)}
+input[type=color]{width:64px;height:48px;padding:2px;border:2px solid var(--line);border-radius:10px;background:var(--card)}
+small{color:var(--muted)}
+textarea{min-height:80px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:0 0 auto}
+.chip{padding:10px 20px;min-height:48px;min-width:48px;border-radius:999px;border:2px solid var(--btn);background:var(--card);color:var(--btn);font-weight:700;font-size:1.05rem}
+.chip.on{background:var(--btn);color:var(--on-btn)}
+
+/* BIENVENIDA */
+#welcome{text-align:center;padding-top:12vh}
+#welcome .logo{width:110px;height:110px;border-radius:26px;box-shadow:0 6px 20px #0003}
+#welcome h1{font-size:2rem;color:var(--btn)}
+#welcome .team{font-size:1.3rem;font-weight:700}
+#welcome .phrase{font-style:italic;color:var(--muted);margin:10px 0 28px}
+
+/* TABLERO */
+.hud{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:700;margin-bottom:6px}
+.hud span{background:var(--card);padding:8px 14px;border-radius:999px;box-shadow:0 1px 4px var(--shadow)}
+#turnBanner{text-align:center;font-weight:800;padding:10px;border-radius:12px;background:var(--btn);color:#fff;margin:6px 0;font-size:1.1rem}
+#scoreboard{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.score{flex:1;min-width:90px;background:var(--card);border-radius:12px;padding:8px;text-align:center;border:3px solid transparent;box-shadow:0 1px 4px var(--shadow)}
+.score.active{border-color:var(--btn)}
+.score b{display:block;font-size:1.4rem}
+#board{display:grid;gap:8px;margin-top:10px}
+.card{position:relative;aspect-ratio:1/1;background:none;border:0;padding:0;perspective:600px}
+/* M) Animaciones: volteo 3D, pop al acertar, sacudida al fallar, ola al ganar */
+.inner{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .6s cubic-bezier(.4,.2,.2,1)}
+@media (hover:hover){.card:not(.flip):not(.done):hover .inner{transform:rotateY(14deg) scale(1.04)}}
+.card.pop{animation:pop .5s ease}
+.card.shake{animation:shake .45s ease}
+#board.win .card{animation:wave .7s ease both;animation-delay:calc(var(--i) * 45ms)}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.14) rotate(-2deg)}100%{transform:scale(1)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+@keyframes wave{0%{transform:translateY(0) scale(1)}50%{transform:translateY(-14px) scale(1.1)}100%{transform:translateY(0) scale(1)}}
+@keyframes screenIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes bounceIn{0%{opacity:0;transform:scale(.5)}60%{opacity:1;transform:scale(1.12)}100%{transform:scale(1)}}
+@keyframes fall{0%{transform:translateY(-10vh) rotate(0);opacity:1}100%{transform:translateY(110vh) rotate(720deg);opacity:.9}}
+#end.active #winMsg{animation:bounceIn .8s ease both}
+#confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:40}
+#confetti i{position:absolute;top:0;font-style:normal;animation:fall linear forwards}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
+  #confetti{display:none}
+}
+.card.flip .inner,.card.done .inner{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;border-radius:12px;backface-visibility:hidden;display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 2px 6px #0003}
+.front{background:#fff;transform:rotateY(180deg);font-size:clamp(1.6rem,9vw,3rem)}
+.front img{width:100%;height:100%;object-fit:cover}
+.front .broken{display:flex;flex-direction:column;align-items:center;font-size:.7rem;text-align:center;color:#666;padding:4px}
+.front .broken i{font-size:1.8rem;font-style:normal}
+.card.done .front{outline:3px solid var(--ok)}
+.num{position:absolute;top:4px;left:4px;z-index:3;background:#000c;color:#fff;font-size:.8rem;font-weight:800;border-radius:8px;padding:1px 6px;pointer-events:none}
+body.nonum .num{display:none}
+
+/* Dorsos */
+.back{background-size:cover;background-position:center;color:#fff;font-size:1.6rem;font-weight:800}
+.back.t-dots{background-image:radial-gradient(#fff6 20%,transparent 21%);background-size:14px 14px}
+.back.t-stripes{background-image:repeating-linear-gradient(45deg,#fff3 0 8px,transparent 8px 16px)}
+.back.t-checker{background-image:conic-gradient(#fff3 25%,transparent 0 50%,#fff3 0 75%,transparent 0);background-size:20px 20px}
+.back.t-waves{background-image:radial-gradient(circle at 100% 50%,transparent 20%,#fff3 21% 30%,transparent 31%),radial-gradient(circle at 0 50%,transparent 20%,#fff3 21% 30%,transparent 31%);background-size:24px 24px}
+.back img{width:70%;height:70%;object-fit:contain}
+#backPreview{width:80px;height:80px;border-radius:12px;position:relative;overflow:hidden}
+#backPreview .face{position:absolute;inset:0;transform:none}
+
+/* RESULTADOS */
+.res{display:flex;justify-content:space-between;padding:10px;border-bottom:1px solid #0001;font-weight:700}
+.res.win{background:color-mix(in srgb,var(--ok) 22%,var(--card));border-radius:10px}
+#winMsg{font-size:1.3rem;font-weight:800;text-align:center;margin:10px 0}
+.hide{display:none!important}
+
+/* P) Accesibilidad: foco visible, texto solo para lector de pantalla */
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:4px solid #f59e0b;outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* L/N/Q) Barra superior: ayuda, sonido y tema */
+#toolbar{position:fixed;top:max(8px,env(safe-area-inset-top));right:8px;z-index:50;display:flex;gap:8px}
+.tbtn{width:52px;height:52px;border-radius:50%;border:2px solid var(--btn);background:var(--card);color:var(--text);font-size:1.5rem;line-height:1;box-shadow:0 2px 6px var(--shadow);padding:0}
+
+/* Q) Instrucciones */
+#howto ol{padding-left:1.3em;margin:0;line-height:1.6}
+#howto li{margin:.5em 0}
+
+/* R) Botón de WhatsApp */
+.btn.wa{background:#15803d;color:#fff}
+</style>
+</head>
+<body>
+
+<!-- L/N/Q) Barra superior: ayuda, sonido y tema -->
+<div id="toolbar">
+  <button class="tbtn" id="btnHelp" aria-label="Cómo jugar">❓</button>
+  <button class="tbtn" id="btnSound" aria-label="Silenciar sonidos" aria-pressed="false">🔊</button>
+  <button class="tbtn" id="btnTheme" aria-label="Cambiar a modo oscuro">🌙</button>
+</div>
+<!-- P) Avisos para lectores de pantalla -->
+<div id="live" class="sr" aria-live="polite"></div>
+<!-- M) Confeti al ganar -->
+<div id="confetti" aria-hidden="true"></div>
+
+<!-- ================= BIENVENIDA ================= -->
+<section id="welcome" class="screen active">
+  <img id="wLogo" class="logo" src="icon-192.png" alt="Logo del equipo">
+  <h1 id="wApp"></h1>
+  <div class="team" id="wTeam"></div>
+  <div class="phrase" id="wPhrase"></div>
+  <button class="btn" id="btnEnter">Entrar ▶️</button>
+</section>
+
+<!-- ================= CONFIGURACIÓN ================= -->
+<section id="setup" class="screen">
+  <h2>⚙️ Configura tu partida</h2>
+
+  <div class="panel">
+    <h3>Dificultad</h3>
+    <div class="row" id="diffBtns">
+      <button class="chip" data-d="4">Fácil</button>
+      <button class="chip" data-d="8">Medio</button>
+      <button class="chip" data-d="12">Difícil</button>
+    </div>
+    <label for="pairs">Parejas: <b id="pairsVal">6</b></label>
+    <input type="range" id="pairs" min="4" max="16" value="6">
+    <small id="pairsHint"></small>
+  </div>
+
+  <div class="panel">
+    <h3>Jugadores</h3>
+    <div class="row" id="playerBtns">
+      <button class="chip" data-p="1">1</button>
+      <button class="chip" data-p="2">2</button>
+      <button class="chip" data-p="3">3</button>
+      <button class="chip" data-p="4">4</button>
+    </div>
+    <div id="names"></div>
+  </div>
+
+  <div class="panel">
+    <h3>🎴 Reverso de las cartas</h3>
+    <div class="row">
+      <div id="backPreview"></div>
+      <select id="backType">
+        <option value="color">Color sólido</option>
+        <option value="image">Imagen (link)</option>
+        <option value="texture">Textura</option>
+        <option value="logo">Logo del equipo</option>
+      </select>
+    </div>
+    <div id="backOpts"></div>
+  </div>
+
+  <div class="panel">
+    <h3>🖼️ Caras con imágenes propias</h3>
+    <label for="urls">Un link por línea (Unsplash, Pixabay…). Si no pones, se usan emojis.</label>
+    <small>Para el texto alternativo agrega una descripción después de «|». Ejemplo: https://sitio.com/gato.jpg | Un gato naranja</small>
+    <textarea id="urls" placeholder="https://images.unsplash.com/... | Descripción de la imagen"></textarea>
+    <label><input type="checkbox" id="numbered" checked> Mostrar número en cada carta</label>
+  </div>
+
+  <div class="row">
+    <button class="btn" id="btnStart">▶️ Iniciar partida</button>
+    <button class="btn sec" id="btnBackW">Inicio</button>
+    <button class="btn sec sm" id="btnClearRec">🗑️ Borrar récords</button>
+  </div>
+</section>
+
+<!-- ================= Q) INSTRUCCIONES ================= -->
+<section id="howto" class="screen">
+  <h2>❓ Cómo jugar</h2>
+  <div class="panel">
+    <ol>
+      <li><b>Voltea dos cartas</b> tocándolas.</li>
+      <li>Si son <b>iguales</b>, ¡es pareja! Se quedan descubiertas y <b>repites turno</b>.</li>
+      <li>Si son <b>distintas</b>, se vuelven a tapar y pasa el turno al siguiente jugador.</li>
+      <li>Gana quien consiga <b>más parejas</b>. En modo solo, intenta terminar en <b>menos tiempo</b> y con <b>menos movimientos</b>.</li>
+      <li>La app guarda tu <b>récord</b> (🏆) para cada cantidad de parejas.</li>
+      <li>Arriba a la derecha puedes <b>silenciar</b> el sonido 🔊 y cambiar entre modo <b>claro y oscuro</b> 🌙.</li>
+    </ol>
+  </div>
+  <button class="btn" id="btnHowtoGo">▶️ ¡Entendido, a jugar!</button>
+</section>
+
+<!-- ================= JUEGO ================= -->
+<section id="game" class="screen">
+  <div class="hud">
+    <span>⏱️ <b id="timer">00:00</b></span>
+    <span>👆 Movimientos: <b id="moves">0</b></span>
+    <span id="recordBox">🏆 <b id="record">–</b></span>
+  </div>
+  <div id="turnBanner"></div>
+  <div id="scoreboard"></div>
+  <div id="board"></div>
+  <div class="row" style="margin-top:12px">
+    <button class="btn sec sm" id="btnRestart">🔄 Reiniciar</button>
+    <button class="btn sec sm" id="btnMenu">⚙️ Configuración</button>
+  </div>
+</section>
+
+<!-- ================= RESULTADOS ================= -->
+<section id="end" class="screen">
+  <h2 style="text-align:center">🎉 ¡Partida terminada!</h2>
+  <div id="winMsg"></div>
+  <div class="panel" id="results"></div>
+  <div class="panel" id="finalStats"></div>
+  <div class="row">
+    <!-- R) Compartir resultado -->
+    <a class="btn wa" id="btnShare" target="_blank" rel="noopener">📲 Compartir en WhatsApp</a>
+    <button class="btn" id="btnAgain">🔄 Jugar otra vez</button>
+    <button class="btn sec" id="btnMenu2">⚙️ Configuración</button>
+  </div>
+</section>
+
+<script>
+/* =====================================================
+   ✏️ PERSONALIZA AQUÍ (Marca del equipo)
+   ===================================================== */
+const BRAND = {
+  appName: "Memorama Turbo",
+  team: "Equipo Los Halcones",
+  phrase: "Memoria de campeón, jugada de ganador.",
+  theme: "#0d9488",
+  logoUrl: "icon-192.png"   // logo del equipo (puede ser un link)
+};
+
+const EMOJIS = ["🐶","🐱","🦊","🐼","🐸","🦁","🐵","🐙","🦄","🐢","🐧","🦋","🐝","🐳","🦉","🐞"];
+const TEXTURES = {dots:"Puntos", stripes:"Rayas", checker:"Ajedrez", waves:"Ondas"};
+const EMOJI_NAMES = ["perro","gato","zorro","panda","rana","león","mono","pulpo","unicornio","tortuga","pingüino","mariposa","abeja","ballena","búho","mariquita"]; // P) texto alternativo de cada emoji (mismo orden que EMOJIS)
+const PLAYER_COLORS = ["#0f766e","#be123c","#0e7490","#c2410c"]; // P) colores más oscuros = mejor contraste con texto blanco
+
+/* ===================== UTILIDADES ===================== */
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+function show(id){
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  $(id).classList.add("active");
+}
+function shuffle(a){
+  a = a.slice();
+  for(let i=a.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; }
+  return a;
+}
+const fmt = s => String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");
+
+/* ===================== MARCA ===================== */
+document.title = BRAND.appName;
+document.documentElement.style.setProperty("--theme", BRAND.theme);
+$("wApp").textContent = BRAND.appName;
+$("wTeam").textContent = BRAND.team;
+$("wPhrase").textContent = "“" + BRAND.phrase + "”";
+$("wLogo").src = BRAND.logoUrl;
+$("wLogo").alt = "Logo de " + BRAND.team;
+$("btnEnter").onclick = () => show("setup");
+$("btnBackW").onclick = () => show("welcome");
+
+/* =====================================================
+   L) SONIDOS (generados con Web Audio: no necesitas archivos)
+   ===================================================== */
+const Sfx = (() => {
+  let ctx = null, muted = !!store.get("memo_muted", false);
+  function ac(){
+    if(!ctx){ try{ ctx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){} }
+    if(ctx && ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+  // f1 -> f2 (Hz), t = segundos de retraso, d = duración
+  function tone(f1, f2, t, d, type = "sine", vol = .15){
+    if(muted) return;
+    const c = ac(); if(!c) return;
+    const o = c.createOscillator(), g = c.createGain(), t0 = c.currentTime + t;
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t0);
+    o.frequency.exponentialRampToValueAtTime(f2, t0 + d);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(.001, t0 + d);
+    o.connect(g); g.connect(c.destination);
+    o.start(t0); o.stop(t0 + d + .02);
+  }
+  return {
+    get muted(){ return muted; },
+    unlock(){ if(!muted) ac(); },
+    toggle(){ muted = !muted; store.set("memo_muted", muted); if(!muted){ ac(); this.flip(); } return muted; },
+    flip(){  tone(380, 640, 0, .09, "triangle", .14); },
+    match(){ tone(660, 660, 0, .14, "sine", .16); tone(990, 990, .13, .22, "sine", .16); },
+    miss(){  tone(240, 140, 0, .25, "sawtooth", .07); },
+    win(){   [523, 659, 784, 1047].forEach((f, i) => tone(f, f, i * .13, .25, "triangle", .16));
+             tone(1047, 1047, .55, .6, "sine", .14); tone(1319, 1319, .55, .6, "sine", .1); }
+  };
+})();
+document.addEventListener("pointerdown", () => Sfx.unlock(), {once:true});
+function refreshSoundBtn(){
+  const b = $("btnSound");
+  b.textContent = Sfx.muted ? "🔇" : "🔊";
+  b.setAttribute("aria-pressed", String(Sfx.muted));
+  b.setAttribute("aria-label", Sfx.muted ? "Activar sonidos" : "Silenciar sonidos");
+}
+$("btnSound").onclick = () => { Sfx.toggle(); refreshSoundBtn(); };
+refreshSoundBtn();
+
+/* =====================================================
+   N) MODO OSCURO / CLARO (se recuerda en el dispositivo)
+   ===================================================== */
+function applyTheme(t){
+  document.documentElement.classList.toggle("dark", t === "dark");
+  $("btnTheme").textContent = t === "dark" ? "☀️" : "🌙";
+  $("btnTheme").setAttribute("aria-label", t === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro");
+  document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0b1514" : BRAND.theme;
+}
+$("btnTheme").onclick = () => {
+  const t = document.documentElement.classList.contains("dark") ? "light" : "dark";
+  store.set("memo_theme", t); applyTheme(t);
+};
+applyTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
+
+/* P) Aviso para lectores de pantalla */
+function say(msg){ const l = $("live"); l.textContent = ""; setTimeout(() => l.textContent = msg, 30); }
+
+/* ===================== CONFIG (guardada) ===================== */
+const cfg = Object.assign({
+  players: 1,
+  names: ["Jugador 1","Jugador 2","Jugador 3","Jugador 4"],
+  pairs: 6,
+  backType: "color",
+  backColor: "#0d9488",
+  backImage: "",
+  backTexture: "dots",
+  backLogo: BRAND.logoUrl,
+  urls: "",
+  numbered: true
+}, store.get("memo_cfg", {}));
+const saveCfg = () => store.set("memo_cfg", cfg);
+
+function getUrls(){
+  // P) Formato por línea:  https://link  |  descripción (opcional, es el texto alternativo)
+  return cfg.urls.split("\n").map(s => s.trim()).filter(s => /^https?:\/\//i.test(s)).map(s => {
+    const [url, ...rest] = s.split("|");
+    return {url: url.trim(), alt: rest.join("|").trim()};
+  });
+}
+function maxPairs(){ return Math.max(4, EMOJIS.length + getUrls().length); }
+
+/* ---------- Dificultad / parejas ---------- */
+function refreshPairs(){
+  const max = maxPairs();
+  const r = $("pairs");
+  r.max = max;
+  if(cfg.pairs > max) cfg.pairs = max;
+  if(cfg.pairs < 4) cfg.pairs = 4;
+  r.value = cfg.pairs;
+  $("pairsVal").textContent = cfg.pairs;
+  $("pairsHint").textContent = "Mínimo 4 · Máximo disponible " + max;
+  document.querySelectorAll("#diffBtns .chip").forEach(b =>
+    b.classList.toggle("on", Math.min(+b.dataset.d, max) === cfg.pairs));
+}
+$("pairs").oninput = e => { cfg.pairs = +e.target.value; refreshPairs(); saveCfg(); };
+document.querySelectorAll("#diffBtns .chip").forEach(b => b.onclick = () => {
+  cfg.pairs = Math.min(+b.dataset.d, maxPairs());
+  refreshPairs(); saveCfg();
+});
+
+/* ---------- Jugadores ---------- */
+function refreshPlayers(){
+  document.querySelectorAll("#playerBtns .chip").forEach(b =>
+    b.classList.toggle("on", +b.dataset.p === cfg.players));
+  const box = $("names");
+  box.innerHTML = "";
+  if(cfg.players > 1){
+    for(let i=0;i<cfg.players;i++){
+      const l = document.createElement("label");
+      l.textContent = "Nombre del jugador " + (i+1);
+      const inp = document.createElement("input");
+      inp.type = "text"; inp.maxLength = 14; inp.value = cfg.names[i];
+      inp.oninput = () => { cfg.names[i] = inp.value.trim() || ("Jugador "+(i+1)); saveCfg(); };
+      box.append(l, inp);
+    }
+  }
+}
+document.querySelectorAll("#playerBtns .chip").forEach(b => b.onclick = () => {
+  cfg.players = +b.dataset.p; refreshPlayers(); saveCfg();
+});
+
+/* ---------- Reverso ---------- */
+function applyBack(el){
+  el.className = "face back";
+  el.style.background = ""; el.style.backgroundImage = ""; el.innerHTML = "";
+  if(cfg.backType === "color"){
+    el.style.background = cfg.backColor;
+  } else if(cfg.backType === "texture"){
+    el.style.backgroundColor = cfg.backColor;
+    el.classList.add("t-" + cfg.backTexture);
+  } else if(cfg.backType === "image"){
+    el.style.background = cfg.backColor;
+    if(cfg.backImage){
+      const t = new Image();
+      t.onload = () => { el.style.backgroundImage = `url("${cfg.backImage}")`; };
+      t.src = cfg.backImage;   // si falla, queda el color sólido
+    }
+  } else if(cfg.backType === "logo"){
+    el.style.background = cfg.backColor;
+    const im = document.createElement("img");
+    im.src = cfg.backLogo || BRAND.logoUrl;
+    im.onerror = () => { im.remove(); el.textContent = "★"; };
+    el.appendChild(im);
+  }
+}
+function refreshBack(){
+  $("backType").value = cfg.backType;
+  const o = $("backOpts");
+  o.innerHTML = "";
+  const addColor = () => {
+    const l = document.createElement("label"); l.textContent = "Color";
+    const c = document.createElement("input"); c.type = "color"; c.value = cfg.backColor;
+    c.oninput = () => { cfg.backColor = c.value; saveCfg(); drawPreview(); };
+    o.append(l, c);
+  };
+  const addUrl = (label, key) => {
+    const l = document.createElement("label"); l.textContent = label;
+    const i = document.createElement("input"); i.type = "url"; i.value = cfg[key];
+    i.placeholder = "https://...";
+    i.onchange = () => { cfg[key] = i.value.trim(); saveCfg(); drawPreview(); };
+    o.append(l, i);
+  };
+  if(cfg.backType === "color") addColor();
+  if(cfg.backType === "image"){ addUrl("Link de la imagen", "backImage"); addColor(); }
+  if(cfg.backType === "logo"){ addUrl("Link del logo (vacío = logo por defecto)", "backLogo"); addColor(); }
+  if(cfg.backType === "texture"){
+    addColor();
+    const l = document.createElement("label"); l.textContent = "Textura";
+    const s = document.createElement("select");
+    for(const k in TEXTURES){
+      const op = document.createElement("option");
+      op.value = k; op.textContent = TEXTURES[k]; s.appendChild(op);
+    }
+    s.value = cfg.backTexture;
+    s.onchange = () => { cfg.backTexture = s.value; saveCfg(); drawPreview(); };
+    o.append(l, s);
+  }
+  drawPreview();
+}
+function drawPreview(){
+  const p = $("backPreview");
+  p.innerHTML = "";
+  const f = document.createElement("div");
+  p.appendChild(f);
+  applyBack(f);
+}
+$("backType").onchange = e => { cfg.backType = e.target.value; saveCfg(); refreshBack(); };
+
+/* ---------- URLs e imágenes ---------- */
+$("urls").value = cfg.urls;
+$("urls").oninput = e => { cfg.urls = e.target.value; saveCfg(); refreshPairs(); };
+$("numbered").checked = cfg.numbered;
+$("numbered").onchange = e => { cfg.numbered = e.target.checked; saveCfg(); };
+
+/* ===================== JUEGO ===================== */
+let G = null;       // estado de la partida
+let tInt = null;
+
+/* O) RÉCORDS: se guarda mejor tiempo y menos movimientos por cada cantidad de parejas */
+function recordKey(){ return "memo_record_" + cfg.pairs; }
+function getRec(){
+  let r = store.get(recordKey(), null);
+  if(typeof r === "number") r = {moves:r, time:null};   // compatibilidad con la versión anterior
+  return r;
+}
+function recText(){
+  const r = getRec();
+  if(!r) return "–";
+  return (r.time !== null ? fmt(r.time) : "–") + " · " + r.moves + " mov.";
+}
+function startTimer(){
+  clearInterval(tInt);
+  tInt = setInterval(() => { G.seconds++; $("timer").textContent = fmt(G.seconds); }, 1000);
+}
+
+function startGame(){
+  const faces = [
+    ...getUrls().map((u, k) => ({t:"img", v:u.url, alt:u.alt || ("imagen " + (k+1))})),
+    ...EMOJIS.map((e, k) => ({t:"emo", v:e, alt:EMOJI_NAMES[k]}))
+  ].slice(0, cfg.pairs);
+  const deck = shuffle([...faces, ...faces].map((f, i) => ({...f, id: faces.indexOf(f)})));
+  G = {
+    deck, flipped: [], matched: 0, moves: 0, seconds: 0,
+    cur: 0, scores: Array(cfg.players).fill(0), lock: false, over: false
+  };
+  document.body.classList.toggle("nonum", !cfg.numbered);
+  $("board").classList.remove("win");
+  buildBoard();
+  renderHud();
+  startTimer();
+  show("game");
+  say("Partida iniciada con " + cfg.pairs + " parejas.");
+}
+
+function buildBoard(){
+  const b = $("board");
+  b.innerHTML = "";
+  const n = G.deck.length;
+  const cols = n <= 16 ? 4 : n <= 20 ? 5 : 6;
+  b.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  G.deck.forEach((c, i) => {
+    const btn = document.createElement("button");
+    btn.className = "card";
+    btn.style.setProperty("--i", i);
+    const inner = document.createElement("div"); inner.className = "inner";
+    inner.setAttribute("aria-hidden", "true");
+    const back = document.createElement("div"); applyBack(back);
+    const front = document.createElement("div"); front.className = "face front";
+    if(c.t === "emo"){
+      front.textContent = c.v;
+      front.setAttribute("role", "img"); front.setAttribute("aria-label", c.alt);
+    } else {
+      const img = document.createElement("img");
+      img.referrerPolicy = "no-referrer";
+      img.alt = c.alt;   // P) texto alternativo
+      img.onerror = () => {
+        front.innerHTML = "";
+        const d = document.createElement("div");
+        d.className = "broken";
+        d.innerHTML = "<i>🖼️🚫</i>Imagen no disponible";
+        front.appendChild(d);
+      };
+      img.src = c.v;
+      front.appendChild(img);
+    }
+    inner.append(back, front);
+    const num = document.createElement("span"); num.className = "num"; num.textContent = i+1;
+    btn.append(inner, num);
+    btn.onclick = () => flip(i, btn);
+    c.el = btn;
+    b.appendChild(btn);
+    labelCard(i);
+  });
+}
+/* P) Cada carta anuncia su estado a lectores de pantalla */
+function labelCard(i){
+  const c = G.deck[i];
+  let s = "Carta " + (i+1);
+  if(c.done) s += ": " + c.alt + ", pareja encontrada";
+  else if(c.el.classList.contains("flip")) s += ": " + c.alt + ", volteada";
+  else s += ", boca abajo";
+  c.el.setAttribute("aria-label", s);
+}
+
+function renderHud(){
+  $("moves").textContent = G.moves;
+  $("timer").textContent = fmt(G.seconds);
+  $("record").textContent = recText();
+  // turno
+  const tb = $("turnBanner");
+  if(cfg.players > 1){
+    tb.classList.remove("hide");
+    tb.textContent = "🎯 Turno de: " + cfg.names[G.cur];
+    tb.style.background = PLAYER_COLORS[G.cur];
+  } else {
+    tb.classList.add("hide");
+  }
+  // marcador
+  const sb = $("scoreboard");
+  sb.innerHTML = "";
+  if(cfg.players > 1){
+    for(let i=0;i<cfg.players;i++){
+      const d = document.createElement("div");
+      d.className = "score" + (i === G.cur ? " active" : "");
+      d.style.borderColor = i === G.cur ? PLAYER_COLORS[i] : "transparent";
+      const n = document.createElement("span"); n.textContent = cfg.names[i];
+      const p = document.createElement("b"); p.textContent = G.scores[i];
+      d.append(n, p);
+      sb.appendChild(d);
+    }
+  }
+}
+
+function flip(i, el){
+  if(!G || G.lock || G.over) return;
+  const c = G.deck[i];
+  if(c.done || G.flipped.includes(i)) return;
+  el.classList.add("flip");
+  Sfx.flip();                                   // L) sonido al voltear
+  labelCard(i);
+  G.flipped.push(i);
+  if(G.flipped.length < 2) return;
+
+  G.moves++;
+  G.lock = true;
+  const g = G;
+  const [ia, ib] = G.flipped;
+  const [a, b] = G.flipped.map(k => G.deck[k]);
+  if(a.id === b.id && a.t === b.t){
+    // ✅ Pareja: conserva el turno y suma punto
+    a.done = b.done = true;
+    a.el.classList.add("done"); b.el.classList.add("done");
+    G.scores[G.cur]++;
+    G.matched++;
+    G.flipped = [];
+    G.lock = false;
+    labelCard(ia); labelCard(ib);
+    setTimeout(() => {                          // L/M) sonido y "pop" cuando termina el volteo
+      if(G !== g) return;
+      Sfx.match();
+      [a.el, b.el].forEach(e => { e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); });
+    }, 350);
+    say("¡Pareja encontrada! " + a.alt);
+    renderHud();
+    if(G.matched === cfg.pairs) finish();
+  } else {
+    // ❌ Falla: se sacuden, se voltean y pasa el turno
+    setTimeout(() => {
+      if(G !== g) return;
+      Sfx.miss();
+      [a.el, b.el].forEach(e => { e.classList.remove("shake"); void e.offsetWidth; e.classList.add("shake"); });
+    }, 450);
+    say("No coinciden: " + a.alt + " y " + b.alt);
+    setTimeout(() => {
+      if(G !== g) return;                       // si reiniciaste la partida, no toca la nueva
+      a.el.classList.remove("flip", "shake"); b.el.classList.remove("flip", "shake");
+      labelCard(ia); labelCard(ib);
+      G.flipped = [];
+      if(cfg.players > 1) G.cur = (G.cur + 1) % cfg.players;
+      G.lock = false;
+      renderHud();
+    }, 950);
+    renderHud();
+  }
+}
+
+/* Q/R) textos para compartir */
+function secsText(n){
+  const m = Math.floor(n/60), r = n % 60, p = [];
+  if(m) p.push(m + (m === 1 ? " minuto" : " minutos"));
+  if(r || !m) p.push(r + (r === 1 ? " segundo" : " segundos"));
+  return p.join(" y ");
+}
+/* R) COMPARTIR RESULTADO: arma el texto y el link de WhatsApp */
+function shareText(winners){
+  const tiempo = secsText(G.seconds);
+  let t;
+  if(cfg.players === 1){
+    t = "¡Gané en " + tiempo + " con " + G.moves + " movimientos en " + BRAND.appName + "! 🧠🃏 ¿Puedes superarme?";
+  } else if(winners.length > 1){
+    t = "🤝 ¡Empate entre " + winners.map(i => cfg.names[i]).join(" y ") + " en " + BRAND.appName + "! Terminamos en " + tiempo + ".";
+  } else {
+    t = "🏆 ¡" + cfg.names[winners[0]] + " ganó con " + G.scores[winners[0]] + " parejas en " + BRAND.appName + "! Terminamos en " + tiempo + ". 🧠🃏";
+  }
+  if(/^https?:$/.test(location.protocol)) t += "\n" + location.href.split("#")[0];
+  return t;
+}
+
+/* M) Confeti de celebración */
+function confetti(){
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const box = $("confetti"), bits = ["🎉","⭐","🎊","✨","🏆","🟢","🟡","🔴"];
+  box.innerHTML = "";
+  for(let k = 0; k < 40; k++){
+    const e = document.createElement("i");
+    e.textContent = bits[k % bits.length];
+    e.style.left = Math.random()*100 + "vw";
+    e.style.fontSize = (16 + Math.random()*20) + "px";
+    e.style.animationDuration = (2.5 + Math.random()*2.5) + "s";
+    e.style.animationDelay = (Math.random()*1.2) + "s";
+    box.appendChild(e);
+  }
+  setTimeout(() => box.innerHTML = "", 6500);
+}
+
+function finish(){
+  G.over = true;
+  clearInterval(tInt);
+  // O) récords: mejor tiempo y menos movimientos, por separado
+  const rec = getRec() || {time:null, moves:null};
+  const newTime  = rec.time === null  || G.seconds < rec.time;
+  const newMoves = rec.moves === null || G.moves   < rec.moves;
+  if(newTime || newMoves) store.set(recordKey(), {
+    time:  newTime  ? G.seconds : rec.time,
+    moves: newMoves ? G.moves   : rec.moves
+  });
+
+  setTimeout(() => {                 // M) la última pareja se ve y arranca la "ola" del tablero
+    Sfx.win();
+    $("board").classList.add("win");
+  }, 450);
+
+  setTimeout(() => {
+    const res = $("results");
+    res.innerHTML = "";
+    const max = Math.max(...G.scores);
+    const winners = G.scores.map((s,i)=>s===max?i:-1).filter(i=>i>=0);
+    if(cfg.players === 1){
+      $("winMsg").textContent = "¡Lo lograste en " + fmt(G.seconds) + "!";
+    } else if(winners.length > 1){
+      $("winMsg").textContent = "🤝 ¡Empate entre " + winners.map(i=>cfg.names[i]).join(" y ") + "!";
+    } else {
+      $("winMsg").textContent = "🏆 ¡Ganador: " + cfg.names[winners[0]] + "!";
+    }
+    if(cfg.players > 1){
+      const order = G.scores.map((s,i)=>i).sort((x,y)=>G.scores[y]-G.scores[x]);
+      order.forEach(i => {
+        const r = document.createElement("div");
+        r.className = "res" + (winners.includes(i) ? " win" : "");
+        const n = document.createElement("span"); n.textContent = cfg.names[i];
+        const p = document.createElement("span"); p.textContent = G.scores[i] + " pts";
+        r.append(n, p);
+        res.appendChild(r);
+      });
+    } else {
+      res.classList.add("hide");
+    }
+    if(cfg.players > 1) res.classList.remove("hide");
+    const best = getRec();
+    let recMsg = "";
+    if(newTime && newMoves) recMsg = "<br>🏆 <b>¡Nuevo récord de tiempo y de movimientos!</b>";
+    else if(newTime)        recMsg = "<br>🏆 <b>¡Nuevo récord de tiempo!</b>";
+    else if(newMoves)       recMsg = "<br>🏆 <b>¡Nuevo récord de movimientos!</b>";
+    $("finalStats").innerHTML =
+      "⏱️ Tiempo final: <b>" + fmt(G.seconds) + "</b><br>" +
+      "👆 Movimientos: <b>" + G.moves + "</b><br>" +
+      "🃏 Parejas: <b>" + cfg.pairs + "</b>" + recMsg +
+      "<br>🥇 Mejor marca con " + cfg.pairs + " parejas: <b>" + (best.time !== null ? fmt(best.time) : "–") + " · " + best.moves + " mov.</b>";
+    $("btnShare").href = "https://wa.me/?text=" + encodeURIComponent(shareText(winners));   // R)
+    show("end");
+    confetti();
+    say($("winMsg").textContent);
+  }, 1500);
+}
+
+/* ===================== BOTONES ===================== */
+/* Q) INSTRUCCIONES: se muestran la primera vez que das "Iniciar", y siempre con el botón ❓ */
+let howtoPrev = "setup", howtoThen = null, howtoResume = false;
+function openHowto(then){
+  const cur = document.querySelector(".screen.active").id;
+  if(cur === "howto") return;
+  howtoPrev = cur; howtoThen = then || null;
+  howtoResume = cur === "game" && G && !G.over;
+  if(howtoResume) clearInterval(tInt);            // pausa el cronómetro mientras lees
+  $("btnHowtoGo").textContent = then ? "▶️ ¡Entendido, a jugar!" : "✔️ Cerrar";
+  show("howto");
+}
+$("btnHelp").onclick = () => openHowto(null);
+$("btnHowtoGo").onclick = () => {
+  store.set("memo_seen_howto", true);
+  if(howtoThen){ const f = howtoThen; howtoThen = null; f(); }
+  else { show(howtoPrev); if(howtoResume) startTimer(); }
+};
+$("btnStart").onclick = () => store.get("memo_seen_howto", false) ? startGame() : openHowto(startGame);
+$("btnClearRec").onclick = () => {
+  if(!confirm("¿Borrar todos los récords guardados?")) return;
+  try{ Object.keys(localStorage).filter(k => k.startsWith("memo_record_")).forEach(k => localStorage.removeItem(k)); }catch(e){}
+};
+$("btnRestart").onclick = startGame;
+$("btnAgain").onclick = startGame;
+$("btnMenu").onclick = () => { clearInterval(tInt); show("setup"); };
+$("btnMenu2").onclick = () => show("setup");
+
+/* ===================== INICIO ===================== */
+refreshPairs();
+refreshPlayers();
+refreshBack();
+
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
